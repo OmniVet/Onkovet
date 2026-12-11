@@ -421,7 +421,7 @@ table.ref-table td{padding:6.5px 12px; border-bottom:1px solid var(--border-soft
    ========================================================================= */
 const state = {
   db:null, dbReady:false,
-  patients:[], sessions:[], protocols:[], doses:[], presentations:[], doseRefs:[],
+  patients:[], sessions:[], protocols:[], doses:[], presentations:[], doseRefs:[], adjuvants:[],
   examRequests:[], therapies:[], therapyProtocols:[], clinic:{}, protoTab:'quimio',
   route:'pacientes', routeParam:null,
   calMonth: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
@@ -555,7 +555,7 @@ async function initDb(){
 
 function subscribeAll(){
   // cada coleção: assina uma vez, guarda em state[key] e redesenha
-  const subs = [['patients','patients'],['sessions','sessions'],['protocols','protocols'],['doses','doses'],['presentations','presentations'],['doseRefs','doseRefs'],
+  const subs = [['patients','patients'],['sessions','sessions'],['protocols','protocols'],['doses','doses'],['presentations','presentations'],['doseRefs','doseRefs'],['adjuvants','adjuvants'],
                 ['examRequests','examRequests'],['therapies','therapies'],['therapyProtocols','therapyProtocols']];
   subs.forEach(([name,key])=>{
     state.db.collection(name).onSnapshot(snap=>{
@@ -604,6 +604,7 @@ const ROUTES = [
   {key:'protocolos', label:'Protocolos quimioterápicos', icon:`<path d="M9 2.5h6l1 3h3a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-14a1 1 0 0 1 1-1h3Z"/><path d="M8 11h8M8 15h8M8 7h2"/>`},
   {key:'apresentacoes', label:'Apresentações', icon:`<rect x="7" y="2.5" width="10" height="4" rx="1"/><path d="M8 6.5v12a3 3 0 0 0 8 0v-12"/><path d="M8 12h8"/>`},
   {key:'doses', label:'Doses de medicações', icon:`<path d="M9 3h6v4.2a1 1 0 0 0 .3.7l5 5a2 2 0 0 1-1.4 3.4H6.1a2 2 0 0 1-1.4-3.4l5-5a1 1 0 0 0 .3-.7V3Z"/><path d="M8.5 15h7"/>`},
+  {key:'adjuvantes', label:'Adjuvantes de sessão', icon:`<path d="M12 3v18M3 12h18"/><circle cx="12" cy="12" r="9"/>`},
   {key:'calculadora', label:'Calculadora de m²', icon:`<rect x="4" y="2.5" width="16" height="19" rx="2"/><path d="M8 7h8M8 11h2M12 11h2M16 11h0M8 15h2M12 15h2M16 15h0M8 19h8"/>`},
 ];
 
@@ -673,7 +674,7 @@ function render(){
   buildCatNav();
   const title = {
     pacientes:'Pacientes', calendario:'Calendário de medicações', protocolos:'Protocolos quimioterápicos',
-    apresentacoes:'Apresentações comerciais', doses:'Doses de medicações', calculadora:'Calculadora de superfície corpórea', paciente: patientTitle(),
+    apresentacoes:'Apresentações comerciais', doses:'Doses de medicações', adjuvantes:'Adjuvantes de sessão', calculadora:'Calculadora de superfície corpórea', paciente: patientTitle(),
   }[state.route] || 'ONKOVET';
   document.getElementById('topbar-title').textContent = title;
 
@@ -683,6 +684,7 @@ function render(){
   if(state.route==='protocolos') actions.innerHTML = state.protoKind==='terapia' ? `<button class="btn btn-primary" id="btn-new-tprotocol">+ Nova terapia</button>` : `<button class="btn btn-primary" id="btn-new-protocol">+ Novo protocolo</button>`;
   if(state.route==='doses') actions.innerHTML = `<button class="btn btn-primary" id="btn-new-dose">+ Nova dose</button>`;
   if(state.route==='apresentacoes') actions.innerHTML = `<button class="btn btn-primary" id="btn-new-pres">+ Nova apresentação</button>`;
+  if(state.route==='adjuvantes') actions.innerHTML = `<button class="btn btn-primary" id="btn-new-adj">+ Novo adjuvante</button>`;
   if(state.route==='paciente') actions.innerHTML = `<button class="btn btn-ghost" data-route="pacientes">← Voltar</button>`;
 
   const c = document.getElementById('content');
@@ -695,10 +697,12 @@ function render(){
   else if(state.route==='protocolos') c.innerHTML = viewProtocolos();
   else if(state.route==='doses') c.innerHTML = viewDoses();
   else if(state.route==='apresentacoes') c.innerHTML = viewApresentacoes();
+  else if(state.route==='adjuvantes') c.innerHTML = viewAdjuvantes();
   else if(state.route==='calculadora') c.innerHTML = viewCalculadora();
   else c.innerHTML = viewPacientes();
 
   wireRouteEvents();
+  if(state.route==='adjuvantes') wireAdjuvantesView();
 }
 
 function patientTitle(){
@@ -1327,6 +1331,7 @@ function formSession(s, patient){
         <div class="field"><label>Medicação pré-quimioterapia</label><textarea id="s-premed" placeholder="Ondansetrona 2mg/kg; Cimetidina 0,2mg/kg; Prometazina 0,2mg/kg">${escapeHtml(s.premed||'')}</textarea></div>
         <div class="field"><label>Medicação pós-quimioterapia</label><textarea id="s-postmed" placeholder="Dexametasona 0,2mg/kg">${escapeHtml(s.postmed||'')}</textarea></div>
       </div>
+      ${sessionAdjHtml(s)}
       <div class="grid-2">
         <div class="field"><label>Fluidoterapia — taxa</label><input id="s-fluidrate" value="${escapeHtml(s.fluidRate||'8 ml/kg/h')}"></div>
         <div class="field"><label>Fluidoterapia — volume (mL)</label><input id="s-fluidvol" value="${escapeHtml(s.fluidVolume||'')}"></div>
@@ -1372,7 +1377,7 @@ function wireToggleChips(id){
 }
 function wireSessionForm(s, p){
   wireViaChips('d1-via'); wireViaChips('d2-via');
-  wireToggleChips('s-exams'); wireToggleChips('s-therapies');
+  wireToggleChips('s-exams'); wireToggleChips('s-therapies'); wireAdjForm(s);
   wireDrugCalc(1, p.species); wireDrugCalc(2, p.species);
   const gen = document.getElementById('gen-exam-btn');
   if(gen) gen.addEventListener('click', ()=>{ openModal(formExamRequest(p)); wireExamForm(p); });
@@ -1405,6 +1410,7 @@ async function saveSessionForm(sessionId){
     weight, bsa: weight ? calcBSA(weight, patient.species) : null,
     drugs: [readDrug(1), readDrug(2)],
     therapies: [...document.querySelectorAll('#s-therapies .chip.sel')].map(c=>({id:c.dataset.tid, name:c.dataset.tname})),
+    adjuvants: readAdjuvants(weight),
     premed: document.getElementById('s-premed').value.trim(),
     postmed: document.getElementById('s-postmed').value.trim(),
     fluidRate: document.getElementById('s-fluidrate').value.trim(),
@@ -2633,6 +2639,7 @@ function buildHistoryPdf(p){
     (x.drugs||[]).filter(d=>d&&d.name).forEach(d=>line(`${d.name}: ${d.doseMg!=null&&d.doseMg!==''?d.doseMg+' mg':(d.dose||'')}${d.volumeMl?' | '+d.volumeMl+' mL':''}${d.adjustPct&&d.adjustPct!==100?' | ajuste '+d.adjustPct+'%':''}${d.via?' | '+d.via:''}`,{indent:4,size:9,gap:0.4}));
     if(x.responseStatus) line('Resposta: '+((RESPONSE_LABEL[x.responseStatus]||{}).t||x.responseStatus)+(x.tumorMeasure!=null?' | tumor '+x.tumorMeasure+' cm':'')+(x.responseNotes?' - '+x.responseNotes:''),{indent:4,size:9,gap:0.4});
     if(x.sideEffects) line('Efeitos adversos: '+x.sideEffects,{indent:4,size:9,gap:0.4});
+    (x.adjuvants||[]).forEach(a=>line('Adjuvante - '+adjLine(a),{indent:4,size:9,gap:0.4}));
     if(x.complementaryMed) line('Medicina complementar: '+x.complementaryMed,{indent:4,size:9,gap:0.4});
     if((x.exams||[]).length) line('Exames: '+x.exams.map(e=>e.name+(e.done?' (feito)':'')).join(', '),{indent:4,size:9,gap:0.4});
     if(x.notes) line('Obs.: '+x.notes,{indent:4,size:9,gap:0.4});
@@ -2646,7 +2653,7 @@ function buildHistoryPdf(p){
   return doc;
 }
 const canAdmin = ()=> state.isMaster!==false;   // na versão com login, só o master exporta/apaga
-const BACKUP_COLS = ['patients','sessions','protocols','presentations','doseRefs','examRequests','therapies','therapyProtocols'];
+const BACKUP_COLS = ['patients','sessions','protocols','presentations','doseRefs','adjuvants','examRequests','therapies','therapyProtocols'];
 function formAdmin(){
   return `<div class="modal-head"><h3>Backup e administração</h3><button class="btn btn-icon btn-ghost" id="modal-close">✕</button></div>
   <div class="modal-body">
@@ -2717,6 +2724,7 @@ function buildHistoryDoc(p){
     (x.drugs||[]).filter(d=>d&&d.name).forEach(d=>{ h+=`<li><b>${e(d.name)}</b>: ${d.doseMg!=null&&d.doseMg!==''?d.doseMg+' mg':e(d.dose||'')}${d.volumeMl?' · '+d.volumeMl+' mL':''}${d.adjustPct&&d.adjustPct!==100?' · ajuste '+d.adjustPct+'%':''}${d.via?' · '+e(d.via):''}</li>`; });
     if(x.responseStatus) h+=`<li>Resposta: ${e((RESPONSE_LABEL[x.responseStatus]||{}).t||x.responseStatus)}${x.tumorMeasure!=null?' · tumor '+x.tumorMeasure+' cm':''}${x.responseNotes?' — '+e(x.responseNotes):''}</li>`;
     if(x.sideEffects) h+=`<li>Efeitos adversos: ${e(x.sideEffects)}</li>`;
+    (x.adjuvants||[]).forEach(a=>{ h+=`<li>Adjuvante — ${e(adjLine(a))}</li>`; });
     if(x.complementaryMed) h+=`<li>Medicina complementar: ${e(x.complementaryMed)}</li>`;
     if((x.exams||[]).length) h+=`<li>Exames: ${e(x.exams.map(z=>z.name+(z.done?' (feito)':'')).join(', '))}</li>`;
     if(x.notes) h+=`<li>Obs.: ${e(x.notes)}</li>`;
@@ -2763,6 +2771,178 @@ async function deletePatientForever(p){
     toast('Paciente e histórico excluídos'); go('pacientes');
   }catch(e){ toast('Erro ao excluir: '+e.message); }
 }
+
+/* =========================================================================
+   MEDICAÇÕES ADJUVANTES DE SESSÃO (rotina · alternativas · complementares)
+   ========================================================================= */
+const ADJ_GROUPS = {rotina:'Rotina (toda sessão)', alternativa:'Alternativas', complementar:'Complementares (quando indicado)'};
+const ADJ_DOSE_UNITS = {'mg/kg':'mg/kg','mcg/kg':'mcg/kg','UI/kg':'UI/kg','mL/kg':'mL/kg (volume direto)','texto':'Texto livre (homeopatia)'};
+const ADJ_CONC_UNITS = ['mg/mL','mcg/mL','UI/mL'];
+// [nome, grupo, via, conc, unidade conc, unidade dose, dose/kg padrão, apresentação, observação]
+const ADJ_SEED = [
+  ['Dexametasona (injetável)','rotina','IV',2,'mg/mL','mg/kg',null,'Solução injetável 2 mg/mL (concentração informada por você).',''],
+  ['Cimetidina (injetável)','rotina','IV lento',150,'mg/mL','mg/kg',null,'Ampola 2 mL (300 mg) - 150 mg/mL.','Conferir o rótulo do seu fornecedor.'],
+  ['Prometazina (injetável)','rotina','IM',25,'mg/mL','mg/kg',null,'Ampola 2 mL (50 mg) - 25 mg/mL (Fenergan injetável).','Bula humana: uso intramuscular; a via IV não é recomendada (risco de lesão tecidual).'],
+  ['Bromoprida (injetável)','rotina','IV lento',5,'mg/mL','mg/kg',null,'Ampola 2 mL (10 mg) - 5 mg/mL (Digesan injetável e genéricos).','Bula humana: IM ou IV lento.'],
+  ['Ondansetrona 2 mg/mL (injetável)','rotina','IV lento',2,'mg/mL','mg/kg',null,'Ampola 4 mg/2 mL (2 mg/mL) - a mais usada.','Conferir o rótulo.'],
+  ['Omeprazol (injetável)','rotina','IV lento',4,'mg/mL','mg/kg',null,'Pó liofilizado 40 mg; reconstituído em 10 mL = 4 mg/mL.','Confira a diluição que você usa. Usar omeprazol OU pantoprazol.'],
+  ['Soro fisiológico 0,9%','rotina','IV',null,'','mL/kg',3,'Bolsa de NaCl 0,9%.','Volume = 3 mL/kg (informado por você).'],
+  ['Pantoprazol (injetável)','alternativa','IV lento',4,'mg/mL','mg/kg',null,'Pó liofilizado 40 mg; reconstituído em 10 mL = 4 mg/mL.','Alternativa ao omeprazol. Confira a diluição que você usa.'],
+  ['Ondansetrona 1 mg/mL (injetável)','alternativa','IV lento',1,'mg/mL','mg/kg',null,'Apresentação de 1 mg/mL.','Use no lugar da de 2 mg/mL.'],
+  ['Viscum (homeopático)','complementar','',null,'','texto',null,'Medicamento homeopático.',''],
+  ['Medula óssea D2 (homeopático)','complementar','',null,'','texto',null,'Medicamento homeopático.',''],
+  ['Echinacea purpurea (homeopático)','complementar','',null,'','texto',null,'Medicamento homeopático.',''],
+  ['Timomodulina','complementar','',null,'','texto',null,'',''],
+  ['Eritropoetina (alfaepoetina)','complementar','SC',null,'UI/mL','UI/kg',null,'Frascos/seringas de 1.000 a 10.000 UI; a concentração varia (ex: 2.000, 4.000 ou 10.000 UI/mL).','Informe a concentração do produto que você usa para o sistema calcular o volume.'],
+  ['Filgrastim','complementar','SC',300,'mcg/mL','mcg/kg',null,'Frasco-ampola/seringa de 300 mcg (em geral 1 mL).','Conferir o volume do frasco: aqui assumido 300 mcg/mL.'],
+];
+const fmtN = n=> (Math.round(n*1000)/1000).toLocaleString('pt-BR',{maximumFractionDigits:3});
+function calcAdj(a, perKg, w){
+  if(a.doseUnit==='texto') return {};
+  const unit = (a.doseUnit||'mg/kg').split('/')[0];
+  if(!(perKg>0) || !(w>0)) return {unit};
+  const total = perKg*w;
+  if(unit==='mL') return {unit, total, volumeMl:total};
+  const cu = (a.concUnit||'').split('/')[0];
+  return {unit, total, volumeMl:(a.conc>0 && cu===unit) ? total/a.conc : null};
+}
+const adjSorted = ()=>[...state.adjuvants].sort((a,b)=> Object.keys(ADJ_GROUPS).indexOf(a.group||'rotina')-Object.keys(ADJ_GROUPS).indexOf(b.group||'rotina') || (a.order||0)-(b.order||0) || (a.name||'').localeCompare(b.name||''));
+
+function viewAdjuvantes(){
+  if(!state.adjuvants.length){
+    return `<div class="empty"><p>Nenhum adjuvante cadastrado. Importe a lista padrão (dexametasona, cimetidina, prometazina, bromoprida, ondansetrona, omeprazol, soro fisiológico e os complementares) e depois informe as doses por kg.</p>
+      <div class="flex gap8" style="justify-content:center;"><button class="btn btn-primary mt14" id="btn-import-adj">Importar lista padrão</button><button class="btn mt14" id="btn-new-adj-empty">+ Novo adjuvante</button></div></div>`;
+  }
+  const sorted = adjSorted();
+  const blocks = Object.entries(ADJ_GROUPS).map(([g,label])=>{
+    const items = sorted.filter(a=>(a.group||'rotina')===g); if(!items.length) return '';
+    return `<div class="card card-pad" style="margin-bottom:14px;"><div class="section-title">${label}</div>${items.map(a=>`
+      <div class="run-row">
+        <div style="flex:1; min-width:210px;">
+          <div><b>${escapeHtml(a.name)}</b>${a.via?` <span class="badge badge-muted">${escapeHtml(a.via)}</span>`:''}</div>
+          <div class="muted" style="font-size:13px;">${a.conc?`Concentração: <b>${fmtN(a.conc)} ${escapeHtml(a.concUnit||'')}</b>`:'Sem concentração cadastrada'} · Dose: ${a.doseUnit==='texto'?'texto livre na sessão':(a.perKg?`<b>${fmtN(a.perKg)} ${escapeHtml(a.doseUnit)}</b>`:'<span style="color:var(--danger);">definir dose por kg</span>')}</div>
+          ${a.presentation?`<div class="faint">${escapeHtml(a.presentation)}</div>`:''}${a.notes?`<div class="faint">${escapeHtml(a.notes)}</div>`:''}
+        </div>
+        <div class="flex gap8"><button class="btn btn-sm" data-edit-adj="${a.id}">Editar</button><button class="btn btn-sm btn-danger" data-del-adj="${a.id}">Excluir</button></div>
+      </div>`).join('')}</div>`;
+  }).join('');
+  return `<div class="toolbar"><span class="faint">${state.adjuvants.length} adjuvante(s)</span><div class="nav-spacer"></div><button class="btn btn-sm" id="btn-import-adj">Importar lista padrão</button></div>${blocks}
+    <div class="faint">Na sessão, os de <b>rotina</b> já aparecem marcados; os <b>complementares</b> você marca só quando usar. A dose por kg informada aqui é a sugestão: dá para ajustar em cada sessão.</div>`;
+}
+function formAdj(ex){
+  const a = ex || {group:'rotina', doseUnit:'mg/kg', concUnit:'mg/mL'};
+  return `
+    <div class="modal-head"><h3>${ex?'Editar adjuvante':'Novo adjuvante'}</h3><button class="btn btn-icon btn-ghost" id="modal-close">✕</button></div>
+    <div class="modal-body">
+      <div class="grid-2">
+        <div class="field"><label>Nome</label><input id="aj-name" value="${escapeHtml(a.name||'')}" placeholder="Ex: Dexametasona (injetável)"></div>
+        <div class="field"><label>Grupo</label><select id="aj-group">${Object.entries(ADJ_GROUPS).map(([k,v])=>`<option value="${k}" ${(a.group||'rotina')===k?'selected':''}>${v}</option>`).join('')}</select></div>
+      </div>
+      <div class="grid-3">
+        <div class="field"><label>Concentração</label><input id="aj-conc" inputmode="decimal" value="${a.conc?String(a.conc).replace('.',','):''}" placeholder="Ex: 2"></div>
+        <div class="field"><label>Unidade</label><select id="aj-cunit"><option value="">—</option>${ADJ_CONC_UNITS.map(u=>`<option ${a.concUnit===u?'selected':''}>${u}</option>`).join('')}</select></div>
+        <div class="field"><label>Via</label><input id="aj-via" value="${escapeHtml(a.via||'')}" placeholder="IV, IM, SC, VO"></div>
+      </div>
+      <div class="grid-2">
+        <div class="field"><label>Tipo de dose</label><select id="aj-dunit">${Object.entries(ADJ_DOSE_UNITS).map(([k,v])=>`<option value="${k}" ${(a.doseUnit||'mg/kg')===k?'selected':''}>${v}</option>`).join('')}</select></div>
+        <div class="field"><label>Dose padrão por kg (sugestão)</label><input id="aj-perkg" inputmode="decimal" value="${a.perKg?String(a.perKg).replace('.',','):''}" placeholder="Ex: 0,2"></div>
+      </div>
+      <div class="field"><label>Apresentação</label><input id="aj-pres" value="${escapeHtml(a.presentation||'')}"></div>
+      <div class="field"><label>Observações / alertas</label><textarea id="aj-notes">${escapeHtml(a.notes||'')}</textarea></div>
+    </div>
+    <div class="modal-foot"><button class="btn" id="modal-close2">Cancelar</button><button class="btn btn-primary" id="save-adj">${ex?'Salvar':'Criar'}</button></div>`;
+}
+async function saveAdj(id){
+  const g = x=>document.getElementById(x).value.trim();
+  const num = x=>{ const v=parseFloat(g(x).replace(',','.')); return isFinite(v)&&v>0?v:null; };
+  const name=g('aj-name'); if(!name){ toast('Informe o nome'); return; }
+  const data={name, group:g('aj-group'), conc:num('aj-conc'), concUnit:num('aj-conc')?g('aj-cunit'):'', via:g('aj-via'), doseUnit:g('aj-dunit'), perKg:num('aj-perkg'), presentation:g('aj-pres'), notes:g('aj-notes'), updatedAt:Date.now()};
+  try{ if(id) await dbUpdate('adjuvants/'+id,data); else { data.createdAt=Date.now(); await dbAdd('adjuvants',data); } toast('Adjuvante salvo'); closeModal(); }
+  catch(e){ toast('Erro: '+e.message); }
+}
+async function importAdjSeed(){
+  const have = new Set(state.adjuvants.map(a=>normName(a.name)+'|'+(a.group||'rotina')));
+  let n=0;
+  try{
+    for(let i=0;i<ADJ_SEED.length;i++){
+      const r=ADJ_SEED[i]; if(have.has(normName(r[0])+'|'+r[1])) continue;
+      await dbAdd('adjuvants',{name:r[0], group:r[1], via:r[2], conc:r[3], concUnit:r[4], doseUnit:r[5], perKg:r[6], presentation:r[7], notes:r[8], order:i, createdAt:Date.now(), updatedAt:Date.now()}); n++;
+    }
+    toast(n?`${n} adjuvante(s) importado(s). Informe as doses por kg.`:'Lista já importada');
+  }catch(e){ toast('Erro: '+e.message); }
+}
+function wireAdjuvantesView(){
+  const open = ex=>{ openModal(formAdj(ex), {wide:true}); document.getElementById('save-adj').addEventListener('click', ()=>saveAdj(ex?ex.id:null)); };
+  ['btn-new-adj','btn-new-adj-empty'].forEach(i=>{ const b=document.getElementById(i); if(b) b.addEventListener('click', ()=>open(null)); });
+  const imp=document.getElementById('btn-import-adj'); if(imp) imp.addEventListener('click', importAdjSeed);
+  document.querySelectorAll('[data-edit-adj]').forEach(el=>el.addEventListener('click', ()=>open(state.adjuvants.find(x=>x.id===el.dataset.editAdj))));
+  document.querySelectorAll('[data-del-adj]').forEach(el=>el.addEventListener('click', async ()=>{
+    if(!(await askConfirm('Excluir este adjuvante da lista?'))) return;
+    try{ await dbDelete('adjuvants/'+el.dataset.delAdj); toast('Excluído'); }catch(e){ toast('Erro: '+e.message); }
+  }));
+}
+
+/* ---- na ficha da sessão ---- */
+function sessionAdjHtml(s){
+  if(!state.adjuvants.length) return `<div class="field"><div class="callout">💊 Nenhum adjuvante cadastrado ainda. Abra <b>Adjuvantes de sessão</b> no menu superior e importe a lista padrão.</div></div>`;
+  const list = adjSorted();
+  const chips = Object.entries(ADJ_GROUPS).map(([g,label])=>{
+    const items=list.filter(a=>(a.group||'rotina')===g); if(!items.length) return '';
+    return `<div class="faint" style="margin:8px 0 4px;">${label}</div><div class="chipset" id="adj-chips-${g}">${items.map(a=>`<div class="chip" data-adj="${a.id}">${escapeHtml(a.name)}</div>`).join('')}</div>`;
+  }).join('');
+  return `<div class="field"><label>💊 Medicações adjuvantes — toque para marcar; a dose é calculada pelo peso</label>${chips}<div id="adj-rows" style="margin-top:10px;"></div></div>`;
+}
+function wireAdjForm(s){
+  const root = document.getElementById('adj-rows'); if(!root) return;
+  const sel = {};
+  if(Array.isArray(s.adjuvants)){
+    s.adjuvants.forEach(x=>{ const a=state.adjuvants.find(y=>y.id===x.id) || state.adjuvants.find(y=>normName(y.name)===normName(x.name)); if(a) sel[a.id]={perKg:x.perKg??'', text:x.text||''}; });
+  } else if(s.status==='agendado' && s.type!=='retorno'){
+    state.adjuvants.filter(a=>(a.group||'rotina')==='rotina').forEach(a=>{ sel[a.id]={perKg:a.perKg??'', text:''}; });
+  }
+  window._adjSel = sel;
+  const weight = ()=>parseFloat(document.getElementById('s-weight').value)||0;
+  const outText = (a,e)=>{
+    if(a.doseUnit==='texto') return '';
+    const w=weight(); if(!w) return 'informe o peso do pet';
+    const r=calcAdj(a, parseFloat(String(e.perKg).replace(',','.')), w);
+    if(!r.total) return a.perKg||e.perKg ? '' : 'informe a dose por kg';
+    return `${fmtN(r.total)} ${r.unit}${(r.volumeMl && r.unit!=='mL')?` → <b>${fmtN(r.volumeMl)} mL</b> (${fmtN(a.conc)} ${escapeHtml(a.concUnit)})`:(r.unit==='mL'?' (volume)':(a.conc?'':' · sem concentração cadastrada'))}`;
+  };
+  const paint = ()=>{
+    document.querySelectorAll('[data-adj]').forEach(c=>c.classList.toggle('sel', !!sel[c.dataset.adj]));
+    root.innerHTML = Object.keys(sel).map(id=>{ const a=state.adjuvants.find(x=>x.id===id); if(!a) return ''; const e=sel[id];
+      return `<div class="drug-block" data-adj-row="${id}"><div class="flex-between"><b>${escapeHtml(a.name)}</b><span class="faint">${escapeHtml(a.via||'')}</span></div>
+        ${a.doseUnit==='texto'
+          ? `<input data-adj-text="${id}" placeholder="Dose / posologia (ex: 10 gotas VO)" value="${escapeHtml(e.text||'')}" style="width:100%;margin-top:6px;">`
+          : `<div class="flex gap8" style="align-items:center;margin-top:6px;flex-wrap:wrap;"><input data-adj-dose="${id}" inputmode="decimal" style="max-width:110px;" value="${escapeHtml(String(e.perKg).replace('.',','))}"><span>${escapeHtml(a.doseUnit)}</span><span data-adj-out="${id}" class="muted" style="font-size:13px;">${outText(a,e)}</span></div>`}
+      </div>`; }).join('');
+  };
+  const upd = ()=>Object.keys(sel).forEach(id=>{ const a=state.adjuvants.find(x=>x.id===id), o=document.querySelector(`[data-adj-out="${id}"]`); if(a&&o) o.innerHTML=outText(a,sel[id]); });
+  document.querySelectorAll('[data-adj]').forEach(c=>c.addEventListener('click', ()=>{
+    const id=c.dataset.adj; if(sel[id]) delete sel[id]; else { const a=state.adjuvants.find(x=>x.id===id); sel[id]={perKg:a.perKg??'', text:''}; }
+    paint();
+  }));
+  root.addEventListener('input', e=>{
+    const d=e.target.dataset;
+    if(d.adjDose){ sel[d.adjDose].perKg=e.target.value; upd(); }
+    if(d.adjText){ sel[d.adjText].text=e.target.value; }
+  });
+  document.getElementById('s-weight').addEventListener('input', upd);
+  paint();
+}
+function readAdjuvants(weight){
+  const sel = window._adjSel || {}; const out=[];
+  Object.keys(sel).forEach(id=>{
+    const a=state.adjuvants.find(x=>x.id===id); if(!a) return;
+    const perKg = parseFloat(String(sel[id].perKg).replace(',','.')) || null;
+    const r = calcAdj(a, perKg, weight);
+    out.push({id, name:a.name, group:a.group||'rotina', via:a.via||'', doseUnit:a.doseUnit||'', perKg, text:sel[id].text||'',
+      total:r.total||null, totalUnit:r.unit||'', conc:a.conc||null, concUnit:a.concUnit||'', volumeMl:r.volumeMl||null});
+  });
+  return out;
+}
+const adjLine = x=> x.name+': '+(x.text?x.text:((x.perKg?fmtN(x.perKg)+' '+x.doseUnit:'')+(x.total?' = '+fmtN(x.total)+' '+x.totalUnit:'')+((x.volumeMl&&x.totalUnit!=='mL')?' = '+fmtN(x.volumeMl)+' mL':'')+(x.totalUnit==='mL'?' (volume)':'')+(x.via?' · '+x.via:'')));
 
 function wireRouteEvents(){
   // modal genérico close
